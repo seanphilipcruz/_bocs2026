@@ -341,13 +341,13 @@ trait ProcessorTrait
             if ($contract->advertiser_id === 0) {
                 $contract->advertiser_name = '<div class="badge badge-danger text-center">Undefined</div>';
             } else {
-                $contract->advertiser_name = $contract->Advertiser->name;
+                $contract->advertiser_name = $contract->Advertiser?->name ?? 'Undefined';
             }
 
             if ($contract->agency_id === 0) {
                 $contract->agency_name = '<div class="badge badge-danger text-center">Undefined</div>';
             } else {
-                $contract->agency_name = $contract->Agency->name;
+                $contract->agency_name = $contract->Agency?->name ?? 'Undefined';
             }
 
             $contract->short_contract_number = Str::limit($contract->contract_number, '20');
@@ -358,11 +358,10 @@ trait ProcessorTrait
                 $contract->short_parent_bo = Str::limit($contract->parent_bo, '15');
             }
 
-            if (! $contract->Employee->middle_name) {
-                $contract->employee_name = $contract->Employee->first_name[0].$contract->Employee->last_name[0];
-            } else {
-                $contract->employee_name = $contract->Employee->first_name[0].$contract->Employee->middle_name[0].$contract->Employee->last_name[0];
-            }
+            $employee = $contract->Employee;
+            $contract->employee_name = collect([$employee?->first_name, $employee?->middle_name, $employee?->last_name])
+                ->filter()->map(fn ($name) => mb_substr($name, 0, 1))->implode('') ?: 'N/A';
+
         }
 
         return $contracts;
@@ -508,33 +507,30 @@ trait ProcessorTrait
             if ($contract->advertiser_id === 0) {
                 $contract->advertiser_name = '<div class="badge badge-danger text-center">Undefined</div>';
             } else {
-                $contract->advertiser_name = $contract->Advertiser->advertiser_name;
+                $contract->advertiser_name = $contract->Advertiser?->name ?? 'Undefined';
             }
 
             if ($contract->agency_id === 0) {
                 $contract->agency_name = '<div class="badge badge-danger text-center">Undefined</div>';
             } else {
-                $contract->agency_name = $contract->Agency->agency_name;
+                $contract->agency_name = $contract->Agency?->name ?? 'Undefined';
             }
 
-            if (! $contract->Employee->middle_name[0]) {
-                $contract->employee_name = $contract->Employee->first_name[0].$contract->Employee->last_name[0];
-                $contract->executive_name = $contract->Employee->first_name.' '.$contract->Employee->last_name;
-            } else {
-                $contract->employee_name = $contract->Employee->first_name[0].$contract->Employee->middle_name[0].$contract->Employee->last_name[0];
-                $contract->executive_name = $contract->Employee->first_name.' '.$contract->Employee->middle_name.' '.$contract->Employee->last_name;
+            $employee = $contract->Employee;
+            $names = collect([$employee?->first_name, $employee?->middle_name, $employee?->last_name])->filter();
+            $contract->employee_name = $names->map(fn ($name) => mb_substr($name, 0, 1))->implode('') ?: 'N/A';
+            $contract->executive_name = $names->implode(' ') ?: 'N/A';
+
+            $sales = $contract->Sale;
+            if ($sales->isNotEmpty()) {
+                $contract->breakdown_amount = $sales->sum('gross_amount');
+                $contract->breakdown_prod = $sales->where('type', 'totalprod')->sum('gross_amount');
+                $contract->invoice_amount = $sales->sum('invoice_amount');
+                $contract->short_bo_number = Str::limit($contract->bo_number, '20');
+                $contract->short_parent_bo = Str::limit($contract->parent_bo, '15');
             }
 
-            foreach ($contract->Sale as $sale) {
-                // getting the breakdown amount
-                // 07/11/2023 - Always add total prod in breakdown amount as per Michelle Buna.
-                // $contract->breakdown_amount = array_sum($sale->where('contract_id', $contract->id)->where('type', '!=', 'totalprod')->pluck('gross_amount')->toArray());
-                $contract->breakdown_amount = array_sum($sale->where('contract_id', $contract->id)->pluck('gross_amount')->toArray());
-                $contract->breakdown_prod = array_sum($sale->where('contract_id', $contract->id)->where('type', '=', 'totalprod')->pluck('gross_amount')->toArray());
-
-                // getting the total amount of invoice
-                $contract->invoice_amount = array_sum($sale->where('contract_id', $contract->id)->pluck('invoice_amount')->toArray()); // $sale->invoice_amount;
-
+            foreach ($sales as $sale) {
                 // For getting invoice number to determine if the contract is billed, unbilled or has discrepancy.
                 if ($sale->invoice_no) {
                     $hasDecimal = $this->hasDecimal($contract->breakdown_amount);
@@ -555,9 +551,6 @@ trait ProcessorTrait
                 } elseif ($sale->invoice_no == '') {
                     $contract->invoice_info = 'unbilled';
                 }
-
-                $contract->short_bo_number = Str::limit($contract->bo_number, '20');
-                $contract->short_parent_bo = Str::limit($contract->parent_bo, '15');
 
                 $sale->type = $this->translateSaleType($sale->type);
             }

@@ -1,0 +1,10 @@
+PHPUnit 12.5.43 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.3.35
+Configuration: /private/tmp/bocs-security-20261109-8idf1d5u/phpunit.xml
+
+................                                                  16 / 16 (100%)
+
+Time: 00:00.109, Memory: 44.50 MB
+
+OK (16 tests, 86 assertions)

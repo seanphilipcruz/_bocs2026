@@ -1,0 +1,30 @@
+{
+  "scope": "Source-executed characterization with mocked transport and UI; no browser or live API requests",
+  "sourceRoot": "/Users/sean/Documents/Projects/BOCS_v2",
+  "probes": [
+    {
+      "probe": "Normalization loses server error metadata",
+      "observed": "Body request_id and category are discarded"
+    },
+    {
+      "probe": "Timeout normalization",
+      "observed": "Body code becomes network_error and a response object is synthesized; transport code remains ECONNABORTED"
+    },
+    {
+      "probe": "Validation normalization baseline",
+      "observed": "First field message and errors map are preserved"
+    },
+    {
+      "probe": "Vuex contract write failure",
+      "observed": "Rejected 422 service call becomes a fulfilled Vuex action"
+    },
+    {
+      "probe": "Contract form after rejected save",
+      "observed": "Navigates to contracts and displays validation message through success snackbar path"
+    },
+    {
+      "probe": "Login after HTTP 429",
+      "observed": "Shows incorrect-credentials message, ignores Retry-After, leaves attempt counter at zero"
+    }
+  ]
+}

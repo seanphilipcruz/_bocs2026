@@ -1,0 +1,18 @@
+PHPUnit 12.5.43 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.3.35
+Configuration: /private/tmp/bocs-security-20261109-8idf1d5u/phpunit.xml
+
+......                                                              6 / 6 (100%)
+
+Time: 00:00.098, Memory: 44.50 MB
+
+Security Characterization (Tests\Feature\SecurityCharacterization)
+ ✔ Regular employee can create an administrator job
+ ✔ Regular employee can promote their own account
+ ✔ Inactive authenticated employee is not rejected by api middleware
+ ✔ Sixty five invalid login requests are not throttled
+ ✔ Exception renderer drops retry after header
+ ✔ Exception renderer drops allow header
+
+OK (6 tests, 74 assertions)

@@ -5,10 +5,10 @@ namespace App\Http\Controllers;
 use App\Http\Traits\LogTrait;
 use App\Http\Traits\ProcessorTrait;
 use App\Http\Traits\SystemDefaultsTrait;
-use App\Models\Contract;
 use App\Models\Sale;
 use App\Models\SaleLog;
 use App\Models\SaleRevision;
+use App\Support\SalesTable;
 use Hash;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -22,63 +22,14 @@ class SaleController extends Controller
 
     public function index(Request $request)
     {
-        $executive = Auth::id();
-        $user_level = Auth::user()->Job->level;
-
-        // get the latest contract year.
-        $latest_contract = Contract::has('Sale')
-            ->with('Agency', 'Advertiser', 'Employee')
-            ->latest()
-            ->first();
-
-        $latest_year = date('Y', strtotime($latest_contract->created_at));
-
-        $filter = $request['contract_sales'] ? $request['contract_sales'] : false;
-        $contract_type = $request['contract_type'] ? $request['contract_type'] : false;
-
-        $contract_years = Contract::has('Sale')
-            ->with('Agency', 'Advertiser', 'Employee')
-            ->where('is_active', '=', '1')
-            ->orderBy('created_at', 'desc')
-            ->get();
-
-        foreach ($contract_years as $year) {
-            $year->year = date('Y', strtotime($year->created_at));
-        }
-
-        $years = $contract_years->groupBy('year');
-
-        $year = $request['year'] ? $request['year'] : $latest_year;
-
-        // getting the sales by user level
-        if ($user_level === '2') {
-            if ($filter) {
-                $contracts = $this->getSalesByExecutives($executive, $year, $contract_type);
-
-                return response()->json([
-                    'contract' => $this->processContractSale($contracts, $filter, $user_level),
-                    'years' => $years,
-                ]);
-            }
-
-            $contracts = $this->getSalesByExecutives($executive, $latest_year, $contract_type);
-        } else {
-            if ($filter) {
-                $contracts = $this->getSales($year, $contract_type);
-
-                return response()->json([
-                    'contract' => $this->processContractSale($contracts, $filter, $user_level),
-                    'years' => $years,
-                ]);
-            }
-
-            $contracts = $this->getSales($latest_year, $contract_type);
-        }
+        [$contracts, $years, $kpis, $period] = SalesTable::read($request);
 
         return response()->json([
-            'contract' => $this->processContractSale($contracts, $filter, $user_level),
+            'contract' => $this->processContractSale($contracts, true, (string) $request->user()->Job?->level),
             'years' => $years,
-        ]);
+            'kpis' => $kpis,
+            'sales_filter' => $period,
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     public function store(Request $request)

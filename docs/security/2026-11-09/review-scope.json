@@ -1,0 +1,15 @@
+{
+  "date": "2026-11-09",
+  "timezone": "Asia/Manila",
+  "repository": "/Users/sean/Documents/Projects/_bocs2026",
+  "head": "2256b55009147ec03eb6aba58ecf74a37b8df3d2",
+  "composer_lock_sha256": "7bbaab7e8225161b5265b559ee29cbd67d533be2763bbe7f312bab6a73cf1e5e",
+  "production_context": "Bluehost shared hosting, production PHP 8.5, corrected by the owner on 2026-11-10; original audit assumption was PHP 8.3. Vue frontend: /Users/sean/Documents/Projects/BOCS_v2.",
+  "runtime_tests": "Executed in isolated PHP 8.3.35 sandbox using patched dependency resolution retaining Laravel 13.31.0 and Passport 13.8.0; original lock incompatible with PHP 8.3",
+  "production_probed": false,
+  "production_logs_reviewed": false,
+  "vue_source_reviewed": true,
+  "frontend": "/Users/sean/Documents/Projects/BOCS_v2",
+  "frontend_head": "c83038161327e9c77011df0efeb199ab44813283",
+  "frontend_lock_sha256": "36a6fb31249257d0c94725c2e9223ad16f73c20d68ebda4ec57dd25a244aedad"
+}

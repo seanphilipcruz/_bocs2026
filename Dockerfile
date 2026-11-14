@@ -1,3 +1,23 @@
+# syntax=docker/dockerfile:1
+
+FROM node:22-bookworm-slim AS frontend-build
+
+WORKDIR /opt/bocs-ui
+
+COPY --from=bocs_frontend package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+COPY --from=bocs_frontend babel.config.js vue.config.js ./
+COPY --from=bocs_frontend public ./public
+COPY --from=bocs_frontend src ./src
+
+ARG VUE_APP_API_BASE_URL=/api
+ARG VUE_APP_URL=/BOCS
+
+RUN VUE_APP_API_BASE_URL="$VUE_APP_API_BASE_URL" \
+    VUE_APP_URL="$VUE_APP_URL" \
+    npm run build
+
 FROM php:8.5-apache
 
 WORKDIR /var/www/html/bocs2026
@@ -22,6 +42,9 @@ COPY . .
 
 RUN composer install --prefer-dist --no-interaction --optimize-autoloader \
     && chown -R www-data:www-data storage bootstrap/cache
+
+# Keep compiled frontend assets outside the API's development bind mount.
+COPY --from=frontend-build /opt/bocs-ui/dist /var/www/bocs-ui
 
 EXPOSE 80
 

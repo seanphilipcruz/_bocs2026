@@ -1,0 +1,44 @@
+
+> BOCS@2.3.1 build
+> vue-cli-service build
+
+
+-  Building for production...
+ WARNING  Compiled with 2 warnings8:34:59 AM
+
+ warning  
+
+asset size limit: The following asset(s) exceed the recommended size limit (244 KiB).
+This can impact web performance.
+Assets: 
+  fonts/fa-solid-900.04a3a55b.ttf (416 KiB)
+  img/logo.251cf7cf.png (1.22 MiB)
+  js/app.97e1447b.js (288 KiB)
+  css/chunk-vendors.0edb36c7.css (621 KiB)
+  js/chunk-vendors.4bcae13e.js (1.51 MiB)
+  js/exceljs.05d60ddf.js (924 KiB)
+
+ warning  
+
+entrypoint size limit: The following entrypoint(s) combined asset size exceeds the recommended limit (244 KiB). This can impact web performance.
+Entrypoints:
+  app (2.4 MiB)
+      css/chunk-vendors.0edb36c7.css
+      js/chunk-vendors.4bcae13e.js
+      css/app.9d15f87c.css
+      js/app.97e1447b.js
+
+
+  File                                   Size              Gzipped
+
+  dist/js/chunk-vendors.4bcae13e.js      1547.56 KiB       395.76 KiB
+  dist/js/exceljs.05d60ddf.js            923.76 KiB        251.68 KiB
+  dist/js/app.97e1447b.js                287.68 KiB        47.00 KiB
+  dist/css/chunk-vendors.0edb36c7.css    621.25 KiB        92.72 KiB
+  dist/css/app.9d15f87c.css              1.58 KiB          0.67 KiB
+
+  Images and other types of assets omitted.
+
+ DONE  Build complete. The dist directory is ready to be deployed.
+ INFO  Check out deployment instructions at https://cli.vuejs.org/guide/deployment.html
+      

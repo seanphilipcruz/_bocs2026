@@ -28,10 +28,18 @@ class JobController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'title' => 'required',
-            'level' => 'required',
+            'level' => ['required', 'integer', 'between:0,5'],
         ]);
 
         $employee = Auth::user();
+
+        $validator->after(function ($validator) use ($request) {
+            $canonical = ['developer' => '0', 'administrator' => '1'];
+            $title = strtolower(trim((string) $request->input('title')));
+            if (isset($canonical[$title]) && (string) $request->input('level') !== $canonical[$title]) {
+                $validator->errors()->add('level', 'This role must use level '.$canonical[$title].'.');
+            }
+        });
 
         if ($validator->passes()) {
             $request['is_active'] = 1;
@@ -73,8 +81,16 @@ class JobController extends Controller
 
         $validator = Validator::make($request->all(), [
             'title' => 'required',
-            'level' => 'required',
+            'level' => ['required', 'integer', 'between:0,5'],
         ]);
+
+        $validator->after(function ($validator) use ($request) {
+            $canonical = ['developer' => '0', 'administrator' => '1'];
+            $title = strtolower(trim((string) $request->input('title')));
+            if (isset($canonical[$title]) && (string) $request->input('level') !== $canonical[$title]) {
+                $validator->errors()->add('level', 'This role must use level '.$canonical[$title].'.');
+            }
+        });
 
         if ($validator->passes()) {
             if ($job['title'] !== $request['title']) {

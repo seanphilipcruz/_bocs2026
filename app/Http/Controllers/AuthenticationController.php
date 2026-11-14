@@ -5,9 +5,14 @@ namespace App\Http\Controllers;
 use App\Http\Traits\LogTrait;
 use App\Http\Traits\SystemDefaultsTrait;
 use App\Models\Employee;
+use App\Support\EmployeeSessions;
+use App\Support\PasswordAttemptThrottle;
+use App\Support\RegistrationOtp;
 use Exception;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Stevebauman\Location\Facades\Location;
 
 class AuthenticationController extends Controller
@@ -15,63 +20,75 @@ class AuthenticationController extends Controller
     use LogTrait;
     use SystemDefaultsTrait;
 
-    public function login(Request $request)
+    public function login(Request $request, PasswordAttemptThrottle $throttle, RegistrationOtp $otp, EmployeeSessions $sessions): JsonResponse
     {
         $validated = $request->validate([
-            'email' => ['required', 'email'],
+            'email' => ['required', 'email', 'max:255'],
             'password' => ['required', 'string'],
             'remember' => ['sometimes', 'boolean'],
         ]);
 
-        $remember = (bool) ($validated['remember'] ?? false);
-        $credentials = [
-            'email' => $validated['email'],
-            'password' => $validated['password'],
-        ];
+        $employee = null;
+        $code = null;
+        $response = $throttle->run('login', $validated['email'], function () use ($validated, $otp, $sessions, &$employee, &$code) {
+            return DB::transaction(function () use ($validated, $otp, $sessions, &$employee, &$code) {
+                $guard = Auth::guard('web');
+                $email = strtolower($validated['email']);
+                $ids = Employee::query()->where('login_email', $email)->limit(2)->pluck('id');
+                $id = $ids->count() === 1 ? $ids->first() : 0;
+                $credentials = [
+                    'id' => $id,
+                    'login_email' => $email,
+                    'password' => $validated['password'],
+                    static fn ($query) => $query->lockForUpdate(),
+                ];
 
-        $ip = $request->ip();
-        $ipLocation = Location::get($ip);
-        $location = $this->formatLocation($ip, $ipLocation);
+                if (! $guard->validate($credentials) || ! ($user = $guard->getLastAttempted())->is_active || ! $user->Job?->is_active) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'The email or password is incorrect.',
+                        'code' => 'failed_attempt',
+                    ], 400);
+                }
 
-        if (! Auth::attempt($credentials)) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Username and password does not match!',
-                'code' => 'failed_attempt',
-            ], 400);
+                $employee = $user;
+                if ($user->email_verified_at === null) {
+                    if (! $user->verification_expires_at?->isFuture()) {
+                        $user->forceFill([
+                            ...RegistrationOtp::CLEAR,
+                            'verification_challenge' => bin2hex(random_bytes(32)),
+                            'verification_expires_at' => now()->addMinutes(30),
+                        ]);
+                    }
+                    if (! $user->otp_expires_at?->isFuture()) {
+                        $code = $otp->issue($user, $user->verificationBinding());
+                    }
+
+                    return response()->json([
+                        'status' => 'verification_required',
+                        'challenge' => $user->id.':'.$user->verification_challenge,
+                        'email' => $user->email,
+                    ], 202, ['Cache-Control' => 'private, no-store']);
+                }
+
+                return $sessions->issue($user, (bool) ($validated['remember'] ?? false));
+            });
+        });
+
+        if ($response->status() === 202 && $code !== null && ! $otp->send($employee, $code)) {
+            return RegistrationOtp::mailFailure();
         }
 
-        $user_status = Auth::user()->is_active;
-
-        if ($user_status === '0') {
-            Auth::logout();
-
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Error logging in, contact administrator!',
-                'code' => 'failed_attempt',
-            ], 400);
+        if ($response->status() === 200) {
+            $ip = $request->ip();
+            $location = $this->formatLocation($ip, Location::get($ip));
+            $employee->Logs()->create([
+                'job_id' => $employee->job_id,
+                'action' => 'Successful login at IP: '.$ip.', Location: '.$location,
+            ]);
         }
 
-        $auth_user_id = $this->authenticatedUser('id');
-        $user = Employee::with('Job')->findOrFail($auth_user_id);
-        $tokenResult = $user->createToken($remember ? 'bocs-remembered' : 'bocs-session');
-        $expiresAt = $remember
-            ? now()->addDays(config('auth.token_lifetimes.remember_days'))
-            : now()->addHours(config('auth.token_lifetimes.session_hours'));
-
-        $tokenResult->token->expires_at = $expiresAt;
-        $tokenResult->token->save();
-
-        $this->Log('Successful login at IP: '.$ip.', Location: '.$location, $this->authenticatedUser('id'));
-
-        return response()->json([
-            'status' => 'success',
-            'user' => $user,
-            'access_token' => $tokenResult->accessToken,
-            'expires_at' => $expiresAt->toIso8601String(),
-            'remember' => $remember,
-        ]);
+        return $response;
     }
 
     public function logout(Request $request)

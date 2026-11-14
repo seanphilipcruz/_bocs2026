@@ -5,12 +5,18 @@ use App\Http\Controllers\AgencyController;
 use App\Http\Controllers\AuthenticationController;
 use App\Http\Controllers\ContractController;
 use App\Http\Controllers\EmployeeController;
+use App\Http\Controllers\EmployeeEmailVerificationController;
+use App\Http\Controllers\EmployeeRegistrationController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\JobController;
 use App\Http\Controllers\LogController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\PasswordRecoveryController;
 use App\Http\Controllers\SaleController;
 use App\Http\Controllers\SalesReportController;
+use App\Http\Controllers\TableFilterOptionsController;
+use App\Http\Middleware\EnforceEmployeeSession;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -33,8 +39,25 @@ Route::get('/', function () {
 });
 
 Route::post('/login', [AuthenticationController::class, 'login'])->name('authentication.login');
+Route::post('/forgot-password', [PasswordRecoveryController::class, 'sendLink'])->name('password.email');
+Route::post('/reset-password', [PasswordRecoveryController::class, 'reset'])->name('password.update');
 
-Route::group(['middleware' => 'auth:api'], function () {
+Route::middleware('throttle:30,1')->group(function () {
+    Route::post('/registration/invitation', [EmployeeRegistrationController::class, 'inspect']);
+    Route::post('/registration/code', [EmployeeRegistrationController::class, 'sendCode']);
+    Route::post('/registration/complete', [EmployeeRegistrationController::class, 'complete']);
+    Route::post('/email-verification/code', [EmployeeEmailVerificationController::class, 'resend']);
+    Route::post('/email-verification/verify', [EmployeeEmailVerificationController::class, 'verify']);
+});
+
+Route::middleware(['auth:api', EnforceEmployeeSession::class])->group(function () {
+    Route::get('/me', fn (Request $request) => response()->json([
+        'user' => $request->user()->load('Job'),
+        'idle_expires_at' => $request->attributes->get('idle_expires_at'),
+    ])->header('Cache-Control', 'private, no-store'));
+    Route::post('/session/activity', fn (Request $request) => response()->json([
+        'idle_expires_at' => $request->attributes->get('idle_expires_at'),
+    ])->header('Cache-Control', 'private, no-store'))->name('authentication.activity');
     Route::post('/logout', [AuthenticationController::class, 'logout'])->name('authentication.logout');
 
     Route::group(['prefix' => 'home'], function () {
@@ -92,22 +115,28 @@ Route::group(['middleware' => 'auth:api'], function () {
     });
 
     Route::group(['prefix' => 'employees'], function () {
-        Route::get('/', [EmployeeController::class, 'index'])->name('employee.index');
-        Route::get('show/{id}', [EmployeeController::class, 'show'])->name('employee.show');
-        Route::post('store', [EmployeeController::class, 'store'])->name('employee.store');
-        Route::match(['put', 'patch'], 'update/{id}', [EmployeeController::class, 'update'])->name('employee.update');
-        Route::patch('{id}/status', [EmployeeController::class, 'setStatus'])->name('employee.set-status');
+        Route::get('/', [EmployeeController::class, 'index'])->can('manage-employee-accounts')->name('employee.index');
+        Route::get('show/{id}', [EmployeeController::class, 'show'])->can('view-employee-account', 'id')->name('employee.show');
+        Route::post('store', [EmployeeRegistrationController::class, 'invite'])->can('manage-employee-accounts')->name('employee.store');
+        Route::middleware('can:manage-employee-accounts')->prefix('invitations')->group(function () {
+            Route::get('/', [EmployeeRegistrationController::class, 'index']);
+            Route::post('{id}/reissue', [EmployeeRegistrationController::class, 'reissue'])->whereNumber('id');
+            Route::delete('{id}', [EmployeeRegistrationController::class, 'destroy'])->whereNumber('id');
+        });
+        Route::match(['put', 'patch'], 'update/{id}', [EmployeeController::class, 'update'])->can('manage-employee-accounts')->name('employee.update');
+        Route::patch('{id}/status', [EmployeeController::class, 'setStatus'])->can('manage-employee-accounts')->name('employee.set-status');
         Route::post('/change/password/{id}', [EmployeeController::class, 'changePassword'])->name('employee.change-password');
     });
 
     Route::group(['prefix' => 'jobs'], function () {
         Route::get('/', [JobController::class, 'index'])->name('job.index');
         Route::get('show/{id}', [JobController::class, 'show'])->name('job.show');
-        Route::post('store', [JobController::class, 'store'])->name('job.store');
-        Route::match(['put', 'patch'], 'update/{id}', [JobController::class, 'update'])->name('job.update');
+        Route::post('store', [JobController::class, 'store'])->can('manage-job-levels')->name('job.store');
+        Route::match(['put', 'patch'], 'update/{id}', [JobController::class, 'update'])->can('manage-job-levels')->name('job.update');
     });
 
-    Route::get('logs', [LogController::class, 'index'])->name('log.index');
+    Route::get('logs', [LogController::class, 'index'])->can('view-activity-logs')->name('log.index');
+    Route::get('table-filter-options', TableFilterOptionsController::class)->name('table-filter-options');
 
     Route::post('find/total', [ContractController::class, 'findTotal'])->name('contract.find-total');
     Route::post('find/sales/total', [ContractController::class, 'findSalesTotal'])->name('contract.find-sales-total');

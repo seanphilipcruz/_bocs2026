@@ -1,0 +1,345 @@
+{
+  "note": "Temporary PHP 8.3 resolution only. Laravel 13.31.0 and Passport 13.8.0 retained. Original lockfile was not executed.",
+  "changes": [
+    {
+      "package": "brick/math",
+      "before": "0.18.0",
+      "sandbox": "0.19.1"
+    },
+    {
+      "package": "composer/ca-bundle",
+      "before": "1.5.14",
+      "sandbox": "1.6.1"
+    },
+    {
+      "package": "doctrine/inflector",
+      "before": "2.1.0",
+      "sandbox": "2.1.1"
+    },
+    {
+      "package": "doctrine/lexer",
+      "before": "3.0.1",
+      "sandbox": "3.0.3"
+    },
+    {
+      "package": "dragonmantank/cron-expression",
+      "before": "v3.6.0",
+      "sandbox": "v3.6.1"
+    },
+    {
+      "package": "filp/whoops",
+      "before": "2.18.4",
+      "sandbox": "2.19.2"
+    },
+    {
+      "package": "firebase/php-jwt",
+      "before": "v7.1.0",
+      "sandbox": "v7.2.1"
+    },
+    {
+      "package": "guzzlehttp/guzzle",
+      "before": "7.15.5",
+      "sandbox": "8.3.1"
+    },
+    {
+      "package": "guzzlehttp/promises",
+      "before": "2.5.3",
+      "sandbox": "3.1.0"
+    },
+    {
+      "package": "guzzlehttp/psr7",
+      "before": "2.13.1",
+      "sandbox": "3.2.0"
+    },
+    {
+      "package": "laravel/prompts",
+      "before": "v0.3.24",
+      "sandbox": "v0.3.26"
+    },
+    {
+      "package": "laravel/serializable-closure",
+      "before": "v2.0.16",
+      "sandbox": "v2.1.0"
+    },
+    {
+      "package": "lcobucci/jwt",
+      "before": "5.6.0",
+      "sandbox": "5.6.1"
+    },
+    {
+      "package": "league/commonmark",
+      "before": "2.10.1",
+      "sandbox": "2.10.7"
+    },
+    {
+      "package": "league/uri",
+      "before": "7.8.1",
+      "sandbox": "7.10.0"
+    },
+    {
+      "package": "league/uri-interfaces",
+      "before": "7.8.1",
+      "sandbox": "7.10.0"
+    },
+    {
+      "package": "masterminds/html5",
+      "before": "2.11.0",
+      "sandbox": "2.12.0"
+    },
+    {
+      "package": "monolog/monolog",
+      "before": "3.12.0",
+      "sandbox": "3.12.1"
+    },
+    {
+      "package": "nesbot/carbon",
+      "before": "3.13.2",
+      "sandbox": "3.15.1"
+    },
+    {
+      "package": "nette/schema",
+      "before": "v1.3.6",
+      "sandbox": "v1.4.0"
+    },
+    {
+      "package": "nette/utils",
+      "before": "v4.1.5",
+      "sandbox": "v4.1.6"
+    },
+    {
+      "package": "nikic/php-parser",
+      "before": "v5.8.0",
+      "sandbox": "v5.9.0"
+    },
+    {
+      "package": "nunomaduro/termwind",
+      "before": "v2.4.0",
+      "sandbox": "v2.4.1"
+    },
+    {
+      "package": "paragonie/constant_time_encoding",
+      "before": "v3.1.3",
+      "sandbox": "v3.1.4"
+    },
+    {
+      "package": "phpseclib/phpseclib",
+      "before": "4.0.1",
+      "sandbox": "4.0.3"
+    },
+    {
+      "package": "phpunit/php-code-coverage",
+      "before": "12.5.7",
+      "sandbox": "12.5.8"
+    },
+    {
+      "package": "phpunit/php-text-template",
+      "before": "5.0.0",
+      "sandbox": "5.0.1"
+    },
+    {
+      "package": "phpunit/phpunit",
+      "before": "12.5.35",
+      "sandbox": "12.5.43"
+    },
+    {
+      "package": "ralouphie/getallheaders",
+      "before": "3.0.3",
+      "sandbox": null
+    },
+    {
+      "package": "ramsey/uuid",
+      "before": "4.9.3",
+      "sandbox": "4.9.4"
+    },
+    {
+      "package": "sabberworm/php-css-parser",
+      "before": "v9.4.0",
+      "sandbox": "v9.5.0"
+    },
+    {
+      "package": "sebastian/version",
+      "before": "6.0.0",
+      "sandbox": "6.0.2"
+    },
+    {
+      "package": "stevebauman/location",
+      "before": "v7.6.3",
+      "sandbox": "v7.8.1"
+    },
+    {
+      "package": "symfony/clock",
+      "before": "v8.1.0",
+      "sandbox": "v7.4.21"
+    },
+    {
+      "package": "symfony/console",
+      "before": "v8.1.6",
+      "sandbox": "v7.4.23"
+    },
+    {
+      "package": "symfony/css-selector",
+      "before": "v8.1.6",
+      "sandbox": "v7.4.22"
+    },
+    {
+      "package": "symfony/deprecation-contracts",
+      "before": "v3.7.1",
+      "sandbox": "v3.8.1"
+    },
+    {
+      "package": "symfony/error-handler",
+      "before": "v8.1.5",
+      "sandbox": "v7.4.22"
+    },
+    {
+      "package": "symfony/event-dispatcher",
+      "before": "v8.1.5",
+      "sandbox": "v7.4.17"
+    },
+    {
+      "package": "symfony/event-dispatcher-contracts",
+      "before": "v3.7.1",
+      "sandbox": "v3.8.1"
+    },
+    {
+      "package": "symfony/finder",
+      "before": "v8.1.5",
+      "sandbox": "v7.4.23"
+    },
+    {
+      "package": "symfony/http-foundation",
+      "before": "v8.1.6",
+      "sandbox": "v7.4.23"
+    },
+    {
+      "package": "symfony/http-kernel",
+      "before": "v8.1.6",
+      "sandbox": "v7.4.23"
+    },
+    {
+      "package": "symfony/mailer",
+      "before": "v8.1.5",
+      "sandbox": "v7.4.22"
+    },
+    {
+      "package": "symfony/mime",
+      "before": "v8.1.6",
+      "sandbox": "v7.4.22"
+    },
+    {
+      "package": "symfony/polyfill-intl-grapheme",
+      "before": "v1.41.0",
+      "sandbox": "v1.43.3"
+    },
+    {
+      "package": "symfony/polyfill-intl-idn",
+      "before": "v1.42.0",
+      "sandbox": "v1.43.0"
+    },
+    {
+      "package": "symfony/polyfill-intl-normalizer",
+      "before": "v1.42.0",
+      "sandbox": "v1.43.0"
+    },
+    {
+      "package": "symfony/polyfill-mbstring",
+      "before": "v1.38.2",
+      "sandbox": "v1.43.3"
+    },
+    {
+      "package": "symfony/polyfill-php80",
+      "before": "v1.37.0",
+      "sandbox": "v1.43.0"
+    },
+    {
+      "package": "symfony/polyfill-php82",
+      "before": "v1.38.1",
+      "sandbox": "v1.43.0"
+    },
+    {
+      "package": "symfony/polyfill-php83",
+      "before": null,
+      "sandbox": "v1.43.0"
+    },
+    {
+      "package": "symfony/polyfill-php84",
+      "before": "v1.38.1",
+      "sandbox": "v1.43.0"
+    },
+    {
+      "package": "symfony/polyfill-php85",
+      "before": "v1.41.0",
+      "sandbox": "v1.43.0"
+    },
+    {
+      "package": "symfony/polyfill-php86",
+      "before": "v1.41.0",
+      "sandbox": "v1.43.0"
+    },
+    {
+      "package": "symfony/polyfill-time",
+      "before": null,
+      "sandbox": "v1.42.0"
+    },
+    {
+      "package": "symfony/polyfill-uuid",
+      "before": "v1.37.0",
+      "sandbox": "v1.43.0"
+    },
+    {
+      "package": "symfony/process",
+      "before": "v8.1.6",
+      "sandbox": "v7.4.22"
+    },
+    {
+      "package": "symfony/psr-http-message-bridge",
+      "before": "v8.1.0",
+      "sandbox": "v7.4.21"
+    },
+    {
+      "package": "symfony/routing",
+      "before": "v8.1.6",
+      "sandbox": "v7.4.23"
+    },
+    {
+      "package": "symfony/service-contracts",
+      "before": "v3.7.3",
+      "sandbox": "v3.8.1"
+    },
+    {
+      "package": "symfony/string",
+      "before": "v8.1.2",
+      "sandbox": "v7.4.22"
+    },
+    {
+      "package": "symfony/translation",
+      "before": "v8.1.5",
+      "sandbox": "v7.4.23"
+    },
+    {
+      "package": "symfony/translation-contracts",
+      "before": "v3.7.1",
+      "sandbox": "v3.8.1"
+    },
+    {
+      "package": "symfony/uid",
+      "before": "v8.1.5",
+      "sandbox": "v7.4.21"
+    },
+    {
+      "package": "symfony/var-dumper",
+      "before": "v8.1.6",
+      "sandbox": "v7.4.22"
+    },
+    {
+      "package": "thecodingmachine/safe",
+      "before": "v3.4.0",
+      "sandbox": null
+    },
+    {
+      "package": "vlucas/phpdotenv",
+      "before": "v5.7.0",
+      "sandbox": "v5.8.0"
+    }
+  ]
+}

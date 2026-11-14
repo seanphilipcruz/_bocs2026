@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnforceEmployeeSession;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Support\Facades\Route;
 use RuntimeException;
@@ -49,7 +50,7 @@ class ApiJsonResponseTest extends TestCase
 
     public function test_controller_validation_errors_use_the_same_json_contract(): void
     {
-        $this->withoutMiddleware(Authenticate::class)
+        $this->withoutMiddleware([Authenticate::class, EnforceEmployeeSession::class])
             ->postJson('/api/advertisers/store')
             ->assertUnprocessable()
             ->assertJsonPath('status', 'error')

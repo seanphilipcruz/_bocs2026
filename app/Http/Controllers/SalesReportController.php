@@ -9,8 +9,13 @@ use App\Models\Advertiser;
 use App\Models\Agency;
 use App\Models\Employee;
 use App\Models\Sale;
+use App\Support\SalesPeriod;
+use App\Support\SalesReportTotals;
 use Auth;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 
 class SalesReportController extends Controller
 {
@@ -28,6 +33,7 @@ class SalesReportController extends Controller
             'station' => 'nullable|string|max:255',
             'month' => ['nullable', 'regex:/^(0?[1-9]|1[0-2])$/'],
             'year' => 'nullable|integer|digits:4',
+            'from_year' => 'nullable|integer|digits:4',
             'quarter' => 'nullable|in:1,2,3,4',
             'sort' => 'nullable|in:true,false,1,0',
             'is_direct' => 'nullable|in:true,false,1,0',
@@ -48,6 +54,13 @@ class SalesReportController extends Controller
         $advertiser_id = $request['advertiser_id'];
         $quarter = $request['quarter'];
         $isDirect = $this->requestBoolean($request, 'is_direct');
+
+        $query = $this->requestBoolean($request, 'sort');
+        $hasOverview = in_array($sr_type, ['annual', 'agencies', 'advertisers'], true)
+            || ($query && in_array($sr_type, ['monthly', 'executive', 'quarterly'], true));
+        if ($hasOverview && ! $isDirect) {
+            return $this->getSalesOverview($request, $sr_type, (string) $user_level, $executive_id);
+        }
 
         $period_query = Sale::query();
 
@@ -148,8 +161,6 @@ class SalesReportController extends Controller
             'month' => $month,
             'year' => $year,
         ]);
-
-        $query = $this->requestBoolean($request, 'sort');
 
         $sales_report = Sale::with('Contract.Agency', 'Contract.Advertiser', 'Contract.Employee')
             ->latest()
@@ -363,6 +374,165 @@ class SalesReportController extends Controller
         ]);
     }
 
+    private function getSalesOverview(Request $request, string $type, string $userLevel, int $executiveId)
+    {
+        $entity = match ($type) {
+            'agencies' => ['table' => 'agencies', 'key' => 'agency_id', 'label' => 'Agency'],
+            'advertisers' => ['table' => 'advertisers', 'key' => 'advertiser_id', 'label' => 'Advertiser'],
+            default => null,
+        };
+        $entityId = $entity ? $request->input($entity['key']) : null;
+        $station = $type === 'annual' ? $request->input('station') : null;
+        $title = $entity ? $entity['label'] : ($station ? ucfirst($station) : '');
+
+        $sales = Sale::query()
+            ->when($userLevel === '2' && $type !== 'executive', fn ($query) => $query->where('sales.employee_id', $executiveId))
+            ->when($station, fn ($query) => $query->whereIn('sales.station', [ucfirst(strtolower($station)), strtolower($station), $station]));
+
+        $employeeId = $executiveId;
+        $executives = [];
+        if ($type === 'executive') {
+            $canFilter = in_array($userLevel, ['0', '1'], true);
+            $employeeId = $canFilter ? (int) ($request->input('employee_id') ?? $executiveId) : $executiveId;
+            $selected = Employee::findOrFail($employeeId);
+            $title = trim($selected->first_name.' '.$selected->last_name);
+            $sales->where('sales.employee_id', $employeeId);
+            $executives = Employee::query()
+                ->where('is_active', 1)
+                ->whereHas('Job', fn ($query) => $query->where('level', '!=', '3'))
+                ->when(! $canFilter, fn ($query) => $query->whereKey($executiveId))
+                ->orderBy('first_name')->orderBy('last_name')
+                ->get(['id', 'first_name', 'last_name'])
+                ->map(fn ($employee) => [
+                    'id' => $employee->id,
+                    'account_executive' => trim($employee->first_name.' '.$employee->last_name),
+                ]);
+        }
+
+        if ($entityId !== null) {
+            $sales->where('sales.'.$entity['key'], $entityId);
+            $title = DB::table($entity['table'])->where('id', $entityId)->value('name');
+        }
+
+        $years = (clone $sales)->distinct()->orderByDesc('sales.year')->pluck('sales.year');
+        $selectedYear = $request->input('year');
+        $year = $selectedYear ?? $years->first();
+        $annualSummary = $type === 'annual' && $selectedYear === null;
+        $fromYear = null;
+        if ($annualSummary && $year !== null) {
+            $fromYear = min((int) $year, (int) ($request->input('from_year') ?? ((int) $year - 3)));
+            $sales->whereBetween('sales.year', [$fromYear, $year]);
+        } else {
+            $sales->where('sales.year', $year);
+        }
+
+        $month = $type === 'monthly' ? $request->input('month') : null;
+        $quarter = $type === 'quarterly' ? $request->input('quarter') : null;
+        if ($month !== null) {
+            $title = $this->convertNumberToDate($month);
+            $sales->whereIn('sales.month', SalesPeriod::months((int) $month, (int) $month));
+        }
+        if ($quarter !== null) {
+            $quarter = (int) $quarter;
+            $title = ['First Quarter', 'Second Quarter', 'Third Quarter', 'Fourth Quarter'][$quarter - 1];
+            $sales->whereIn('sales.month', SalesPeriod::quarterMonths($quarter));
+        }
+
+        $entityOverview = $entity && $entityId === null;
+        $quarterlySummary = $type === 'quarterly' && $quarter === null;
+        $summary = $entityOverview || $annualSummary || $quarterlySummary || ($type === 'monthly' && $month === null);
+
+        if ($entityOverview) {
+            $breakdown = $this->entitySales(clone $sales, $entity['table'], $entity['key'], $entity['label']);
+        } elseif ($month !== null) {
+            $groups = (clone $sales)->selectRaw('LOWER(TRIM(sales.station)) AS station_key')
+                ->groupBy('station_key')->orderByDesc('traffic')->orderBy('station_key');
+            $breakdown = SalesReportTotals::select($groups)->get()->map(fn ($row) => [
+                'id' => $row->station_key,
+                'name' => $row->station_key ? ucfirst($row->station_key) : 'Unknown station',
+                ...SalesReportTotals::amounts($row),
+            ]);
+        } else {
+            $monthNumber = 'CAST(sales.month AS UNSIGNED)';
+            $period = match (true) {
+                $annualSummary => 'sales.year',
+                $quarterlySummary => "CASE WHEN $monthNumber <= 3 THEN 1 WHEN $monthNumber <= 6 THEN 2 WHEN $monthNumber <= 9 THEN 3 ELSE 4 END",
+                default => $monthNumber,
+            };
+            $groups = (clone $sales)->selectRaw("$period AS period_number")->groupBy('period_number')->orderBy('period_number');
+            $breakdown = SalesReportTotals::select($groups)->get()->map(fn ($row) => [
+                'id' => (int) $row->period_number,
+                'name' => match (true) {
+                    $annualSummary => (string) $row->period_number,
+                    $quarterlySummary => 'Q'.$row->period_number,
+                    default => $this->convertNumberToDate($row->period_number),
+                },
+                ...SalesReportTotals::amounts($row),
+            ]);
+        }
+
+        $kpis = SalesReportTotals::amounts(SalesReportTotals::select(clone $sales)->first());
+        $counterparties = [];
+        if ($type === 'executive') {
+            $counterparties = [
+                'agencies' => $this->entitySales(clone $sales, 'agencies', 'agency_id', 'Agency', true),
+                'advertisers' => $this->entitySales(clone $sales, 'advertisers', 'advertiser_id', 'Advertiser', true),
+            ];
+        }
+
+        $rows = $summary ? [] : $sales->with('Contract.Agency', 'Contract.Advertiser', 'Contract.Employee', 'Logs')
+            ->latest()->orderByDesc('sales.month')->get();
+        foreach ($rows as $sale) {
+            $sale->month_name = $this->convertNumberToDate($sale->month);
+            $sale->sale_type = $this->translateSaleType($sale->type);
+            $employee = $sale->Contract?->Employee;
+            $sale->account_executive = trim($employee?->first_name.' '.$employee?->last_name);
+            $sale->adjustment = trim((string) $sale->invoice_no, ' ') === '' ? round((float) $sale->gross_amount, 2) : 0;
+        }
+
+        $entityOptions = $entityOverview
+            ? $breakdown->whereNotNull('id')->map(fn ($row) => Arr::only($row, ['id', 'name']))->sortBy('name')->values()
+            : [];
+
+        return response()->json([
+            'sales_report' => $rows,
+            'gross_sales' => $kpis['traffic'],
+            'sale_years' => $years,
+            'sr_for' => $title,
+            'month' => $type === 'monthly' ? $month : ($summary ? null : ($breakdown->last()['id'] ?? null)),
+            'quarter' => $quarter,
+            'year' => $year,
+            'from_year' => $fromYear,
+            'summary' => $summary,
+            'employee_id' => $employeeId,
+            'executives' => $executives,
+            'agencies' => $type === 'agencies' ? $entityOptions : [],
+            'advertisers' => $type === 'advertisers' ? $entityOptions : [],
+            'kpis' => $kpis,
+            'breakdown' => $breakdown,
+            'counterparties' => $counterparties,
+        ]);
+    }
+
+    private function entitySales(Builder $sales, string $table, string $foreignKey, string $label, bool $rankByContracts = false)
+    {
+        $sales->leftJoin($table.' as entities', 'entities.id', '=', 'sales.'.$foreignKey)
+            ->selectRaw('entities.id, entities.name, COUNT(DISTINCT sales.contract_id) AS contracts')
+            ->groupBy('entities.id', 'entities.name');
+
+        if ($rankByContracts) {
+            $sales->whereNotNull('entities.id')->orderByDesc('contracts');
+        }
+
+        return SalesReportTotals::select($sales)->orderByDesc('traffic')->orderBy('entities.name')->orderBy('entities.id')
+            ->get()->map(fn ($row) => [
+                'id' => $row->id,
+                'name' => $row->name ?? 'Unknown '.$label,
+                'contracts' => (int) $row->contracts,
+                ...SalesReportTotals::amounts($row),
+            ]);
+    }
+
     public function getMonthly(Request $request)
     {
         $request->validate([
@@ -549,21 +719,17 @@ class SalesReportController extends Controller
 
         $station = $request['station'] == null ? 'Manila' : $request['station'];
 
-        $latest_sale = Sale::query()
-            ->latest()
-            ->whereNotNull('invoice_no')
-            ->where('station', '=', $station)
+        $station_sales = Sale::query()->whereIn('station', [ucfirst(strtolower($station)), strtolower($station), $station]);
+        $latest_sale = (clone $station_sales)->latest()
+            ->whereRaw("COALESCE(TRIM(invoice_no), '') <> ''")
             ->first(['month', 'year']);
 
         // if there are no sales with invoice number, load default.
         if (! $latest_sale) {
-            $latest_sale = Sale::query()
-                ->latest()
-                ->where('station', '=', $station)
-                ->first(['month', 'year']);
+            $latest_sale = (clone $station_sales)->latest()->first(['month', 'year']);
         }
 
-        $years_data = $this->getAvailableYearsPerStation($station);
+        $years_data = (clone $station_sales)->distinct()->orderByDesc('year')->pluck('year');
 
         if (! $latest_sale) {
             return response()->json([
@@ -577,6 +743,9 @@ class SalesReportController extends Controller
                 'ex_deal' => 0,
                 'percentage' => '0.00',
                 'month_name' => null,
+                'month' => $request->input('month'),
+                'year' => $request->input('year'),
+                'kpis' => ['traffic' => 0, 'accounting' => 0, 'adjustment' => 0, 'cash' => 0, 'ex_deals' => 0],
             ]);
         }
 
@@ -587,36 +756,13 @@ class SalesReportController extends Controller
         $month = ! $request['month'] ? $latest_sale_month : $request['month'];
         $year = ! $request['year'] ? $latest_sale_year : $request['year'];
 
-        // get current traffic sales report
-        $traffic_sales_report = Sale::with('Contract.Sale', 'Agency', 'Advertiser', 'Employee')
-            ->where('station', '=', $station)
-            ->where('month', $month)
-            ->where('year', $year)
+        $period_sales = $station_sales->whereIn('month', [(string) (int) $month, str_pad($month, 2, '0', STR_PAD_LEFT)])
+            ->where('year', $year);
+        $kpis = SalesReportTotals::amounts(SalesReportTotals::select(clone $period_sales)->first());
+        $traffic_sales_report = $period_sales->with('Contract.Sale', 'Agency', 'Advertiser', 'Employee')
             ->orderBy('month', 'desc')
             ->orderBy('id', 'desc')
             ->get();
-
-        // get the ones with the invoice number for accounting side computation
-        $cash = Sale::query()
-            ->whereNotNull('invoice_no')
-            ->where('station', '=', $station)
-            ->where('transaction', '=', 'Cash')
-            ->where('month', '=', $month)
-            ->where('year', '=', $year)
-            ->sum('gross_amount');
-
-        $ex_deal = Sale::query()
-            ->whereNotNull('invoice_no')
-            ->where('station', '=', $station)
-            ->where('transaction', '=', 'Ex-deal')
-            ->where('month', '=', $month)
-            ->where('year', '=', $year)
-            ->sum('gross_amount');
-
-        $sub_total_accounting = $ex_deal + $cash;
-
-        // national sale is the ones with the invoice_number and date.
-        $national_sales = round($sub_total_accounting, 2);
 
         foreach ($traffic_sales_report as $sale) {
             if (! $sale->Contract) {
@@ -648,7 +794,7 @@ class SalesReportController extends Controller
 
             // getting the invoice information
             // For getting invoice number to determine if the contract is billed, unbilled or has discrepancy.
-            if ($sale->invoice_no) {
+            if (trim((string) $sale->invoice_no, ' ') !== '') {
                 $hasDecimal = $this->hasDecimal($sale->breakdown_amount);
                 $breakdownAmount = $sale->breakdown_amount;
 
@@ -664,7 +810,7 @@ class SalesReportController extends Controller
                 } else {
                     $sale->invoice_info = 'billed';
                 }
-            } elseif ($sale->invoice_no == '') {
+            } else {
                 $sale->invoice_info = 'unbilled';
             }
 
@@ -686,14 +832,8 @@ class SalesReportController extends Controller
             $sale->account_executive = $sale->Employee ? $sale->Employee->first_name.' '.$sale->Employee->last_name : '';
         }
 
-        // Traffic sales report represents the numbers that have been encoded by traffic
-        $traffic_gross_sales = round($traffic_sales_report->sum('gross_amount'), 2);
-
-        // Credit
-        $credit = $traffic_gross_sales - $national_sales;
-
-        $percentage = $traffic_gross_sales > 0
-            ? number_format($national_sales / $traffic_gross_sales * 100, 2)
+        $percentage = $kpis['traffic'] > 0
+            ? number_format($kpis['accounting'] / $kpis['traffic'] * 100, 2)
             : '0.00';
 
         $month_name = $this->convertNumberToDate($month);
@@ -702,13 +842,16 @@ class SalesReportController extends Controller
             'years' => $years_data,
             'station' => $station,
             'sales_report' => $traffic_sales_report,
-            'traffic_gross_sales' => $traffic_gross_sales,
-            'national_sales' => $national_sales,
-            'difference' => $credit,
-            'cash' => $cash,
-            'ex_deal' => $ex_deal,
+            'traffic_gross_sales' => $kpis['traffic'],
+            'national_sales' => $kpis['accounting'],
+            'difference' => $kpis['adjustment'],
+            'cash' => $kpis['cash'],
+            'ex_deal' => $kpis['ex_deals'],
             'percentage' => $percentage,
             'month_name' => $month_name,
+            'month' => str_pad($month, 2, '0', STR_PAD_LEFT),
+            'year' => $year,
+            'kpis' => $kpis,
         ]);
     }
 

@@ -11,6 +11,7 @@ use App\Models\Agency;
 use App\Models\Contract;
 use App\Models\ContractRevision;
 use App\Models\Employee;
+use App\Support\ContractTableQuery;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -25,87 +26,20 @@ class ContractController extends Controller
 
     public function index(Request $request)
     {
-        $executive = Auth::id();
-        $user_level = Auth::user()->Job->level;
+        [$contracts, $years] = ContractTableQuery::listing($request);
 
-        $executives = Employee::with('Logs')
-            ->where('is_active', 1)
-            ->whereHas('Job', function ($query) {
-                $query->where('level', '!=', '3');
-            })
-            ->orderBy('first_name')
-            ->orderBy('last_name')
-            ->get();
-
-        foreach ($executives as $employee) {
-            $employee->full_name = $employee->first_name.' '.$employee->last_name;
-        }
-
-        // get the latest contract year.
-        $latest_contract = Contract::with('Agency', 'Advertiser', 'Employee')
-            ->latest()
-            ->first();
-
-        $latest_year = date('Y', strtotime($latest_contract->created_at));
-
-        $filter = $request['filter'];
-        $contract_type = $request['contract_type'] ? $request['contract_type'] : false;
-
-        $contract_years = Contract::with('Agency', 'Advertiser', 'Employee')
-            ->where('bo_type', '=', 'normal')
-            ->where('is_active', '=', '1')
-            ->orderBy('created_at', 'desc')
-            ->get();
-
-        foreach ($contract_years as $year) {
-            $year->year = date('Y', strtotime($year->created_at));
-        }
-
-        $years = $contract_years->groupBy('year');
-
-        if ($user_level === '2') {
-            // filtering the datatables by year & executive
-            if ($filter) {
-                $year = ! $request['year'] ? $latest_year : $request['year'];
-
-                $contracts = $this->getContractsByExecutives($executive, $year, $contract_type);
-
-                return response()->json([
-                    'contracts' => $this->processContract($contracts),
-                    'years' => $years,
-                ]);
-            }
-
-            $contracts = $this->getContractsByExecutives($executive, $latest_year, $contract_type);
-        } else {
-            // filtering the datatables by year.
-            if ($filter) {
-                $year = ! $request['year'] ? $latest_year : $request['year'];
-
-                $contracts = $this->getContracts($year, $contract_type);
-
-                return response()->json([
-                    'contracts' => $this->processContract($contracts),
-                    'years' => $years,
-                    'executives' => $executives,
-                ]);
-            }
-
-            $contracts = $this->getContracts($latest_year, $contract_type);
-        }
-
-        $parents = Contract::with('Logs')
-            ->where('bo_type', '=', 'normal')
-            ->orderBy('bo_number')
-            ->get()
-            ->pluck('bo_number');
+        $executives = Employee::query()->where('is_active', 1)->whereHas('Job', fn ($query) => $query->where('level', '!=', '3'))
+            ->orderBy('first_name')->get(['id', 'first_name', 'last_name'])->each(function ($employee) {
+                $employee->full_name = $employee->first_name.' '.$employee->last_name;
+            });
+        $parents = ContractTableQuery::scoped($request)->where('bo_type', 'normal')->orderBy('bo_number')->pluck('bo_number');
 
         return response()->json([
-            'contracts' => $this->processContract($contracts),
-            'parent_bos' => $parents,
-            'years' => $years,
             'executives' => $executives,
-        ]);
+            'parent_bos' => $parents,
+            'contracts' => $this->processContract($contracts),
+            'years' => $years,
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     public function store(Request $request)

@@ -1,0 +1,5 @@
+
+> BOCS@2.3.1 lint
+> vue-cli-service lint --no-fix
+
+ DONE  No lint errors found!

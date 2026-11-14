@@ -3,6 +3,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      additional_contexts:
+        bocs_frontend: ${BOCS_FRONTEND_PATH:-../BOCS_v2}
     container_name: bocs2026_app
     restart: unless-stopped
     ports:
@@ -10,6 +12,7 @@ services:
     env_file:
       - .env
     environment:
+      APP_URL: ${BOCS_APP_URL:-http://localhost:9003}
       PASSPORT_KEY_PATH: /var/www/html/bocs2026/storage/passport
     volumes:
       - .:/var/www/html/bocs2026
@@ -24,6 +27,7 @@ services:
   db:
     image: mysql:8.4
     container_name: bocs2026_db
+    platform: linux/amd64
     restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: secret

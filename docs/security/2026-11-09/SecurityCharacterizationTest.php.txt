@@ -1,0 +1,132 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Employee;
+use App\Models\Job;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
+use Laravel\Passport\Passport;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+use Tests\TestCase;
+
+// Audit characterization only: passing assertions below confirm insecure behavior.
+// These are not security acceptance tests and must not become a CI success gate.
+class SecurityCharacterizationTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Schema::create('jobs', function (Blueprint $table): void {
+            $table->id();
+            $table->string('title');
+            $table->string('level');
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        Schema::create('employees', function (Blueprint $table): void {
+            $table->id();
+            $table->string('last_name');
+            $table->string('first_name');
+            $table->string('middle_name')->nullable();
+            $table->string('nickname')->nullable();
+            $table->string('birthday');
+            $table->string('email');
+            $table->string('color')->default('#00c9ff');
+            $table->string('password');
+            $table->unsignedBigInteger('job_id');
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        Schema::create('logs', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('employee_id');
+            $table->unsignedBigInteger('job_id');
+            $table->string('action');
+            $table->timestamps();
+        });
+    }
+
+    private function regularEmployee(bool $active = true): Employee
+    {
+        $job = Job::create(['title' => 'Regular employee', 'level' => '2', 'is_active' => 1]);
+
+        return Employee::create([
+            'last_name' => 'Audit',
+            'first_name' => 'Fixture',
+            'middle_name' => null,
+            'nickname' => 'Fixture',
+            'birthday' => '2000-01-01',
+            'email' => 'fixture@example.test',
+            'color' => '#00c9ff',
+            'password' => 'Temporary-fixture-password',
+            'job_id' => $job->id,
+            'is_active' => $active ? 1 : 0,
+        ]);
+    }
+
+    public function test_regular_employee_can_create_an_administrator_job(): void
+    {
+        Passport::actingAs($this->regularEmployee());
+
+        $this->postJson('/api/jobs/store', ['title' => 'Unauthorized administrator', 'level' => '0'])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('jobs', ['title' => 'Unauthorized administrator', 'level' => '0']);
+    }
+
+    public function test_regular_employee_can_promote_their_own_account(): void
+    {
+        $employee = $this->regularEmployee();
+        $admin = Job::create(['title' => 'Administrator', 'level' => '0', 'is_active' => 1]);
+        Passport::actingAs($employee);
+
+        $this->putJson('/api/employees/update/'.$employee->id, [
+            'last_name' => 'Audit',
+            'first_name' => 'Fixture',
+            'middle_name' => null,
+            'nickname' => 'Fixture',
+            'birthday' => '2000-01-01',
+            'email' => 'fixture@example.test',
+            'color' => '#00c9ff',
+            'job_id' => $admin->id,
+        ])->assertOk();
+
+        $this->assertSame($admin->id, $employee->fresh()->job_id);
+    }
+
+    public function test_inactive_authenticated_employee_is_not_rejected_by_api_middleware(): void
+    {
+        // Passport actingAs supplies an authenticated identity; JWT validation is not under test.
+        Passport::actingAs($this->regularEmployee(false));
+        $this->getJson('/api/jobs')->assertOk();
+    }
+
+    public function test_sixty_five_invalid_login_requests_are_not_throttled(): void
+    {
+        // In-process requests only: no external server traffic or credential guessing.
+        for ($attempt = 0; $attempt < 65; $attempt++) {
+            $this->postJson('/api/login', [])->assertUnprocessable();
+        }
+    }
+
+    public function test_exception_renderer_drops_retry_after_header(): void
+    {
+        Route::get('/api/audit-throttle', function (): never {
+            throw new HttpException(429, 'Too many requests.', null, ['Retry-After' => '60']);
+        });
+
+        $this->getJson('/api/audit-throttle')->assertStatus(429)->assertHeaderMissing('Retry-After');
+    }
+
+    public function test_exception_renderer_drops_allow_header(): void
+    {
+        $this->putJson('/api/login')->assertStatus(405)->assertHeaderMissing('Allow');
+    }
+}
