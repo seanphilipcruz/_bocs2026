@@ -5,6 +5,7 @@ use App\Http\Controllers\AgencyController;
 use App\Http\Controllers\AuthenticationController;
 use App\Http\Controllers\ContractController;
 use App\Http\Controllers\EmployeeController;
+use App\Http\Controllers\EmployeeEmailChangeController;
 use App\Http\Controllers\EmployeeEmailVerificationController;
 use App\Http\Controllers\EmployeeRegistrationController;
 use App\Http\Controllers\HomeController;
@@ -55,6 +56,11 @@ Route::middleware(['auth:api', EnforceEmployeeSession::class])->group(function (
         'user' => $request->user()->load('Job'),
         'idle_expires_at' => $request->attributes->get('idle_expires_at'),
     ])->header('Cache-Control', 'private, no-store'));
+    Route::patch('/me', [EmployeeController::class, 'updateProfile']);
+    Route::middleware('throttle:10,1')->prefix('me/email')->group(function () {
+        Route::post('/code', [EmployeeEmailChangeController::class, 'sendCode']);
+        Route::post('/verify', [EmployeeEmailChangeController::class, 'verify']);
+    });
     Route::post('/session/activity', fn (Request $request) => response()->json([
         'idle_expires_at' => $request->attributes->get('idle_expires_at'),
     ])->header('Cache-Control', 'private, no-store'))->name('authentication.activity');

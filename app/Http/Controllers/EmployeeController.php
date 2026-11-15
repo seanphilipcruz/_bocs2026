@@ -10,6 +10,7 @@ use App\Models\Job;
 use App\Support\EmployeePasswords;
 use App\Support\RegistrationOtp;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -52,6 +53,32 @@ class EmployeeController extends Controller
         ]);
     }
 
+    public function updateProfile(Request $request): JsonResponse
+    {
+        $profile = $request->validate([
+            'first_name' => ['required', 'string', 'max:255'],
+            'middle_name' => ['nullable', 'string', 'max:255'],
+            'last_name' => ['required', 'string', 'max:255'],
+            'birthday' => ['nullable', 'date_format:Y-m-d'],
+            'color' => ['nullable', 'regex:/\A#[a-fA-F0-9]{6}(?:[a-fA-F0-9]{2})?\z/'],
+            'email' => ['prohibited'],
+        ]);
+
+        return DB::transaction(function () use ($request, $profile): JsonResponse {
+            $employee = Employee::query()->lockForUpdate()->findOrFail($request->user()->id);
+            $employee->fill($profile);
+            if ($employee->isDirty()) {
+                $employee->save();
+                $this->Log('Updated their profile information', $employee->id);
+            }
+
+            return response()->json([
+                'message' => 'Your information has been updated.',
+                'user' => $employee->load('Job'),
+            ]);
+        }, attempts: 3);
+    }
+
     public function update($id, Request $request)
     {
         if (is_string($request->input('email'))) {
@@ -82,6 +109,11 @@ class EmployeeController extends Controller
         Gate::authorize('assign-employee-job', Job::findOrFail($request->input('job_id')));
         $employee = Employee::with('Job')->lockForUpdate()->findOrFail($id);
         Gate::authorize('manage-employee-target', $employee);
+
+        if ((int) $request->user()->id === (int) $employee->id && $request->has('email')
+            && $request->input('email') !== strtolower(trim($employee->email))) {
+            return RegistrationOtp::error('email_verification_required', 'Change your email address from Account Settings.');
+        }
 
         if ($request->has('email') && Employee::query()->where('login_email', $request->input('email'))
             ->whereKeyNot($employee->id)->lockForUpdate()->first() !== null) {

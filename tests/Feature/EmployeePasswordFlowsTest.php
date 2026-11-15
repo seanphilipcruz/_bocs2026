@@ -59,6 +59,7 @@ class EmployeePasswordFlowsTest extends TestCase
 
         (require database_path('migrations/2026_11_13_000000_add_employee_registration.php'))->up();
         (require database_path('migrations/2026_11_13_000001_add_passport_idle_expiry.php'))->up();
+        (require database_path('migrations/2026_11_16_000000_create_employee_email_changes_table.php'))->up();
     }
 
     public function test_signed_in_change_requires_current_password_and_keeps_two_encrypted_hashes(): void
@@ -324,7 +325,68 @@ class EmployeePasswordFlowsTest extends TestCase
         $this->getJson('/api/me')->assertUnauthorized();
     }
 
-    public function test_changing_the_email_clears_verification_and_revokes_existing_tokens(): void
+    public function test_account_settings_saves_only_profile_fields_for_the_signed_in_employee(): void
+    {
+        $employee = $this->employee();
+        $this->withoutMiddleware(EnforceEmployeeSession::class);
+        Passport::actingAs($employee);
+
+        $profile = ['first_name' => 'Updated', 'last_name' => 'Employee', 'middle_name' => null, 'birthday' => null, 'color' => '#00c9ff'];
+        $this->patchJson('/api/me', [...$profile, 'email' => 'other@example.test'])->assertJsonValidationErrors('email');
+        $this->assertSame('Test', $employee->fresh()->first_name);
+        $this->patchJson('/api/me', [...$profile, 'job_id' => 100])->assertOk()->assertJsonPath('user.first_name', 'Updated');
+        $this->assertSame($employee->job_id, $employee->fresh()->job_id);
+    }
+
+    public function test_signed_in_email_change_saves_only_after_verification_and_revokes_existing_tokens(): void
+    {
+        Notification::fake();
+        $this->setUpPassport();
+        $employee = $this->employee();
+        $this->signIn($employee);
+        $email = 'new-address@example.test';
+
+        $this->postJson('/api/me/email/code', ['email' => $email, 'current_password' => 'Incorrect'])
+            ->assertJsonValidationErrors('current_password');
+        Notification::assertNothingSent();
+        $this->postJson('/api/me/email/code', ['email' => strtoupper($email), 'current_password' => self::ORIGINAL])->assertOk();
+        $otp = $this->registrationCode($email, 'Verify your new BOCS email address');
+        $this->postJson('/api/me/email/verify', ['email' => $email, 'otp' => $otp === '000000' ? '111111' : '000000'])
+            ->assertUnprocessable()->assertJsonPath('code', 'invalid_otp');
+        $this->getJson('/api/me')->assertOk()->assertJsonPath('user.email', $employee->email);
+
+        $this->postJson('/api/me/email/verify', compact('email', 'otp'))->assertOk();
+        $this->assertSame($email, $employee->fresh()->email);
+        $this->assertNotNull($employee->fresh()->email_verified_at);
+        $this->assertDatabaseMissing('employee_email_changes', ['employee_id' => $employee->id]);
+        $this->assertDatabaseHas('oauth_access_tokens', ['user_id' => $employee->id, 'revoked' => true]);
+        Auth::forgetGuards();
+        $this->getJson('/api/me')->assertUnauthorized();
+        $this->signIn($employee->fresh());
+    }
+
+    public function test_email_change_rejects_an_expired_code_and_an_address_claimed_after_issuance(): void
+    {
+        Notification::fake();
+        $employee = $this->employee();
+        $this->withoutMiddleware(EnforceEmployeeSession::class);
+        Passport::actingAs($employee);
+        $email = 'new-address@example.test';
+
+        $credentials = ['email' => $email, 'current_password' => self::ORIGINAL];
+        $this->postJson('/api/me/email/code', $credentials)->assertOk();
+        $otp = $this->registrationCode($email, 'Verify your new BOCS email address');
+        $this->travel(11)->minutes();
+        $this->postJson('/api/me/email/verify', compact('email', 'otp'))->assertUnprocessable()->assertJsonPath('code', 'otp_expired');
+        $this->postJson('/api/me/email/code', $credentials)->assertOk();
+        $otp = $this->registrationCode($email, 'Verify your new BOCS email address');
+
+        $employee->replicate()->fill(['email' => $email])->save();
+        $this->postJson('/api/me/email/verify', compact('email', 'otp'))->assertConflict()->assertJsonPath('code', 'email_in_use');
+        $this->assertSame($employee->email, $employee->fresh()->email);
+    }
+
+    public function test_employee_administration_cannot_bypass_verification_for_ones_own_email(): void
     {
         $this->setUpPassport();
         $manager = $this->employee();
@@ -338,11 +400,10 @@ class EmployeePasswordFlowsTest extends TestCase
             'color' => '#00c9ff',
             'job_id' => $manager->job_id,
             'email' => 'new-address@example.test',
-        ])->assertOk()->assertJsonPath('user.email_verified_at', null);
+        ])->assertUnprocessable()->assertJsonPath('code', 'email_verification_required');
 
-        $this->assertDatabaseHas('oauth_access_tokens', ['id' => $tokenId, 'revoked' => true]);
-        Auth::forgetGuards();
-        $this->getJson('/api/me')->assertUnauthorized();
+        $this->assertSame($manager->email, $manager->fresh()->email);
+        $this->assertDatabaseHas('oauth_access_tokens', ['id' => $tokenId, 'revoked' => false]);
     }
 
     public function test_auth_schema_repair_preserves_existing_invitations_and_blocks_duplicate_login(): void
@@ -392,13 +453,13 @@ class EmployeePasswordFlowsTest extends TestCase
         return $fragment['token'];
     }
 
-    private function registrationCode(string $email): string
+    private function registrationCode(string $email, string $subject = 'BOCS Registration'): string
     {
         $last = Notification::sent(new AnonymousNotifiable, EmployeeRegistrationCode::class)->last();
         Notification::assertSentOnDemand(EmployeeRegistrationCode::class,
             fn ($notification, $channels, $notifiable): bool => $notification === $last && $notifiable->routes['mail'] === $email);
         $mail = $last->toMail(new AnonymousNotifiable);
-        $this->assertSame('BOCS Registration', $mail->subject);
+        $this->assertSame($subject, $mail->subject);
         $this->assertSame('BOCS', $mail->from[1]);
         $this->assertMatchesRegularExpression("/^Here's your one time password: [0-9]{6} do not share with anyone\.$/", $mail->introLines[0]);
         preg_match('/[0-9]{6}/', $mail->introLines[0], $matches);

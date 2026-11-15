@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Employee;
+use App\Models\EmployeeEmailChange;
 use App\Models\EmployeeInvitation;
 use App\Notifications\EmployeeInvitationLink;
 use App\Notifications\EmployeeRegistrationCode;
@@ -20,7 +21,7 @@ class RegistrationOtp
         'otp_attempts' => 0,
     ];
 
-    public function issue(Employee|EmployeeInvitation $record, string $binding): string
+    public function issue(Employee|EmployeeInvitation|EmployeeEmailChange $record, string $binding): string
     {
         $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
         $record->forceFill([
@@ -33,9 +34,12 @@ class RegistrationOtp
         return $code;
     }
 
-    public function send(Employee|EmployeeInvitation $record, #[\SensitiveParameter] string $code): bool
+    public function send(Employee|EmployeeInvitation|EmployeeEmailChange $record, #[\SensitiveParameter] string $code): bool
     {
-        $sent = self::deliver($record->email, new EmployeeRegistrationCode($code));
+        $sent = self::deliver($record->email, new EmployeeRegistrationCode(
+            $code,
+            $record instanceof EmployeeEmailChange ? 'Verify your new BOCS email address' : 'BOCS Registration',
+        ));
         if (! $sent) {
             $record->newQuery()->whereKey($record->id)->where('otp_digest', $record->otp_digest)
                 ->update(['otp_digest' => null, 'otp_expires_at' => null, 'otp_sent_at' => null]);
@@ -44,20 +48,20 @@ class RegistrationOtp
         return $sent;
     }
 
-    public function resendDelay(Employee|EmployeeInvitation $record): int
+    public function resendDelay(Employee|EmployeeInvitation|EmployeeEmailChange $record): int
     {
         return max(0, ($record->otp_sent_at?->timestamp ?? 0) + 60 - now()->timestamp);
     }
 
     // An exhausted code can be replaced after its original ten-minute window.
-    public function blockedFor(Employee|EmployeeInvitation $record): int
+    public function blockedFor(Employee|EmployeeInvitation|EmployeeEmailChange $record): int
     {
         return $record->otp_attempts >= 5
             ? max(0, ($record->otp_expires_at?->timestamp ?? 0) - now()->timestamp)
             : 0;
     }
 
-    public function check(Employee|EmployeeInvitation $record, string $binding, #[\SensitiveParameter] string $code): ?JsonResponse
+    public function check(Employee|EmployeeInvitation|EmployeeEmailChange $record, string $binding, #[\SensitiveParameter] string $code): ?JsonResponse
     {
         if ($seconds = $this->blockedFor($record)) {
             return self::cooldown($seconds);
