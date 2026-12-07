@@ -100,7 +100,7 @@ class RegistrationOtp
     public static function deliver(string $email, EmployeeRegistrationCode|EmployeeInvitationLink $notification): bool
     {
         try {
-            if (app()->isProduction() && (parse_url(config('auth.frontend_url'), PHP_URL_SCHEME) !== 'https'
+            if (app()->isProduction() && (parse_url(FrontendUrl::base(), PHP_URL_SCHEME) !== 'https'
                 || in_array(config('mail.default'), ['array', 'log'], true))) {
                 throw new LogicException('Registration requires HTTPS and a delivery mailer.');
             }

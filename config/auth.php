@@ -125,6 +125,6 @@ return [
 
     'passport_key_path' => env('PASSPORT_KEY_PATH'),
 
-    'frontend_url' => env('BOCS_FRONTEND_URL', preg_replace('~/_bocs$~', '', rtrim(env('APP_URL', 'http://localhost'), '/')).'/BOCS'),
+    'frontend_url' => env('BOCS_FRONTEND_URL'),
 
 ];

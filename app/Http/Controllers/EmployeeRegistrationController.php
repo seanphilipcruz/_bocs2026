@@ -7,6 +7,7 @@ use App\Models\EmployeeInvitation;
 use App\Models\Job;
 use App\Notifications\EmployeeInvitationLink;
 use App\Support\EmployeePasswords;
+use App\Support\FrontendUrl;
 use App\Support\RegistrationOtp;
 use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -176,7 +177,7 @@ class EmployeeRegistrationController extends Controller
 
     private function deliver(EmployeeInvitation $invite, #[\SensitiveParameter] string $token, int $status): JsonResponse
     {
-        $url = rtrim(config('auth.frontend_url'), '/').'/register#token='.$token;
+        $url = FrontendUrl::base().'/register#token='.$token;
         if (! RegistrationOtp::deliver($invite->email, new EmployeeInvitationLink($url))) {
             return RegistrationOtp::error('invitation_email_failed', 'The invitation was saved but the email could not be sent. Reissue it from Pending Invitations.', 503);
         }

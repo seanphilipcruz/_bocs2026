@@ -246,6 +246,44 @@ class EmployeePasswordFlowsTest extends TestCase
         $this->getJson('/api/me')->assertOk()->assertJsonPath('user.id', $employee->id);
     }
 
+    public function test_invitation_and_reissued_email_actions_include_the_domain_with_a_relative_frontend_setting(): void
+    {
+        Notification::fake();
+        config(['auth.frontend_url' => '/BOCS', 'app.url' => 'https://rx931.com/_bocs', 'mail.default' => 'smtp']);
+        app()->instance('env', 'production');
+        $manager = $this->employee();
+        $manager->Job->update(['level' => '1']);
+        $this->withoutMiddleware(EnforceEmployeeSession::class);
+        Passport::actingAs($manager);
+
+        $this->postJson('https://rx931.com/api/employees/store', [
+            'first_name' => 'New',
+            'last_name' => 'Employee',
+            'email' => 'invitee@example.test',
+            'job_id' => $manager->job_id,
+        ])->assertCreated();
+
+        $first = Notification::sent(new AnonymousNotifiable, EmployeeInvitationLink::class)->last();
+        $this->assertStringStartsWith('https://rx931.com/BOCS/register#token=', $first->toMail(new AnonymousNotifiable)->actionUrl);
+
+        $this->postJson('https://rx931.com/api/employees/invitations/'.EmployeeInvitation::sole()->id.'/reissue')->assertOk();
+        $second = Notification::sent(new AnonymousNotifiable, EmployeeInvitationLink::class)->last();
+        $this->assertStringStartsWith('https://rx931.com/BOCS/register#token=', $second->toMail(new AnonymousNotifiable)->actionUrl);
+        $this->assertNotSame($first->url, $second->url);
+    }
+
+    public function test_password_reset_email_uses_the_local_vue_origin_with_a_relative_frontend_setting(): void
+    {
+        Notification::fake();
+        config(['auth.frontend_url' => '/BOCS', 'app.url' => 'http://localhost:9003']);
+        $employee = $this->employee();
+
+        $this->postJson('http://localhost:9003/api/forgot-password', ['email' => $employee->email], ['Origin' => 'http://localhost:8080'])->assertOk();
+
+        $notification = Notification::sent($employee, EmployeePasswordReset::class)->last();
+        $this->assertStringStartsWith('http://localhost:8080/BOCS/reset-password#token=', $notification->url);
+    }
+
     public function test_expired_invitation_is_reissued_and_otp_attempts_are_limited(): void
     {
         $this->travelTo(now()->setMicrosecond(0));

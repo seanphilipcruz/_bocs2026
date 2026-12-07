@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Employee;
 use App\Notifications\EmployeePasswordReset;
 use App\Support\EmployeePasswords;
+use App\Support\FrontendUrl;
 use App\Support\PasswordAttemptThrottle;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -60,8 +61,8 @@ class PasswordRecoveryController extends Controller
         }, countSuccessful: true);
 
         if ($response->isSuccessful()) {
-            $frontend = rtrim(config('auth.frontend_url'), '/');
             try {
+                $frontend = FrontendUrl::base();
                 if (app()->isProduction() && (parse_url($frontend, PHP_URL_SCHEME) !== 'https'
                     || in_array(config('mail.default'), ['log', 'array'], true))) {
                     throw new LogicException('Password reset email requires an HTTPS frontend and a delivery mailer.');
