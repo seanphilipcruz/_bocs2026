@@ -216,6 +216,7 @@ class EmployeePasswordFlowsTest extends TestCase
         $this->signIn($manager);
         $this->postJson('/api/employees/store', $invitee)->assertCreated()->assertJsonMissingPath('token');
         $invite = EmployeeInvitation::sole();
+        $invitationExpiresAt = $invite->expires_at;
         $this->assertDatabaseCount('employees', 1);
         $token = $this->invitationToken();
         $this->assertNotSame($token, $invite->token_digest);
@@ -225,6 +226,7 @@ class EmployeePasswordFlowsTest extends TestCase
         $this->postJson('/api/registration/invitation', ['token' => $token])
             ->assertOk()->assertJsonPath('email', 'invitee@example.test');
         $this->postJson('/api/registration/code', ['token' => $token])->assertOk();
+        $this->assertTrue($invite->fresh()->expires_at->equalTo($invitationExpiresAt));
         $this->postJson('/api/registration/code', ['token' => $token])->assertTooManyRequests();
         $otp = $this->registrationCode('invitee@example.test');
         $this->assertNotSame($otp, $invite->fresh()->otp_digest);
@@ -233,6 +235,7 @@ class EmployeePasswordFlowsTest extends TestCase
         $payload = ['token' => $token, 'otp' => $otp, ...$this->credentials($password)];
         $this->postJson('/api/registration/complete', [...$payload, 'otp' => $otp === '000000' ? '111111' : '000000'])
             ->assertUnprocessable()->assertJsonPath('code', 'invalid_otp');
+        $this->assertTrue($invite->fresh()->expires_at->equalTo($invitationExpiresAt));
         $this->postJson('/api/registration/complete', [
             ...$payload, 'email' => 'tampered@example.test', 'job_id' => $manager->job_id,
         ])->assertCreated()->assertJsonMissingPath('access_token');
@@ -244,6 +247,35 @@ class EmployeePasswordFlowsTest extends TestCase
         $this->postJson('/api/registration/complete', $payload)->assertGone();
         $this->signIn($employee, $password);
         $this->getJson('/api/me')->assertOk()->assertJsonPath('user.id', $employee->id);
+    }
+
+    public function test_invitation_expiry_repair_preserves_an_existing_invitation_and_verification_code(): void
+    {
+        Notification::fake();
+        $manager = $this->employee();
+        $manager->Job->update(['level' => '1']);
+        $this->withoutMiddleware(EnforceEmployeeSession::class);
+        Passport::actingAs($manager);
+        $this->postJson('/api/employees/store', [
+            'first_name' => 'New',
+            'last_name' => 'Employee',
+            'email' => 'invitee@example.test',
+            'job_id' => $manager->job_id,
+        ])->assertCreated();
+
+        $token = $this->invitationToken();
+        $this->postJson('/api/registration/code', ['token' => $token])->assertOk();
+        $otp = $this->registrationCode('invitee@example.test');
+        $invite = EmployeeInvitation::sole();
+        $attributes = $invite->getRawOriginal();
+        $migration = require database_path('migrations/2026_12_07_000000_fix_employee_invitation_expiry.php');
+        $migration->up();
+        $migration->up();
+        $this->assertSame($attributes, $invite->fresh()->getRawOriginal());
+
+        $this->travel(2)->minutes();
+        $this->postJson('/api/registration/complete', ['token' => $token, 'otp' => $otp, ...$this->credentials('Invitee password #2')])
+            ->assertCreated();
     }
 
     public function test_invitation_and_reissued_email_actions_include_the_domain_with_a_relative_frontend_setting(): void

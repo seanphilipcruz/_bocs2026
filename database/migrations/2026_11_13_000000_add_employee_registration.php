@@ -50,7 +50,7 @@ return new class extends Migration
             $table->unsignedBigInteger('job_id');
             $table->unsignedBigInteger('invited_by');
             $table->char('token_digest', 64)->unique();
-            $table->timestamp('expires_at');
+            $table->dateTime('expires_at');
             $table->char('otp_digest', 64)->nullable();
             $table->timestamp('otp_expires_at')->nullable();
             $table->timestamp('otp_sent_at')->nullable();
